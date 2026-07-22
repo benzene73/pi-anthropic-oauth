@@ -161,7 +161,20 @@ export function streamAnthropicOAuth(
       if (context.tools?.length)
         params.tools = convertPiToolsToAnthropic(context.tools, isOAuth);
 
-      if (options?.reasoning && model.reasoning && maxTokens > 1) {
+      // Anthropic's minimum thinking budget is 1024, and budget_tokens must be
+      // < max_tokens. Reserve room for the actual response so a small max_tokens
+      // (e.g. a 64-token session-name call) doesn't collapse output to a sliver:
+      // give thinking at most maxTokens - MIN_OUTPUT, and skip thinking entirely
+      // when that leaves less than the 1024 minimum to think with.
+      const MIN_OUTPUT_TOKENS = 512;
+      const MIN_THINKING_TOKENS = 1024;
+      const thinkingHeadroom = maxTokens - MIN_OUTPUT_TOKENS;
+
+      if (
+        options?.reasoning &&
+        model.reasoning &&
+        thinkingHeadroom >= MIN_THINKING_TOKENS
+      ) {
         const defaultBudgets: Record<string, number> = {
           minimal: 1024,
           low: 4096,
@@ -178,7 +191,7 @@ export function streamAnthropicOAuth(
 
         params.thinking = {
           type: "enabled",
-          budget_tokens: Math.min(requestedBudget, maxTokens - 1),
+          budget_tokens: Math.min(requestedBudget, thinkingHeadroom),
         };
       }
 
